@@ -21,11 +21,11 @@ const baseWeather: WeatherSnapshot = {
   fetchedAt: Date.now(),
 };
 
-test('estimateDryingTime returns faster drying in warm, low-humidity, breezy weather', () => {
-  const fast = estimateDryingTime(baseWeather, 'everyday');
+test('estimateDryingTime enforces at least 3h (180m) minimum and scales for heavy fabric', () => {
+  const everyday = estimateDryingTime(baseWeather, 'everyday');
   const heavy = estimateDryingTime(baseWeather, 'heavy');
-  assert.equal(fast.dryingRate, 'fast');
-  assert.ok(fast.estimatedMinutes < heavy.estimatedMinutes);
+  assert.ok(everyday.estimatedMinutes >= 180);
+  assert.ok(everyday.estimatedMinutes < heavy.estimatedMinutes);
 });
 
 test('estimateDryingTime stalls during active rain', () => {

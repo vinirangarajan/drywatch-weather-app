@@ -4,6 +4,7 @@ import {
   DamageAssessment,
   DamageRiskLevel,
   DryingEstimate,
+  DryingPlacement,
   FABRIC_OPTIONS,
   FabricOption,
   FabricType,
@@ -48,7 +49,10 @@ export class DryingAnalyzer {
     return [731, 751, 761, 762, 771, 781].includes(id);
   }
 
-  estimateTime(weather: WeatherSnapshot): DryingEstimate {
+  estimateTime(
+    weather: WeatherSnapshot,
+    placement: DryingPlacement = 'sun'
+  ): DryingEstimate {
     if (
       weather.rain1hMm > 0 ||
       (weather.snow1hMm ?? 0) > 0 ||
@@ -71,15 +75,17 @@ export class DryingAnalyzer {
       };
     }
 
-    const baseMinutes = 110;
-    const tempDelta = weather.tempC - 22;
-    const tempFactor = Math.max(0.5, Math.min(2.4, 1 - tempDelta * 0.028));
-    const humidityFactor = Math.max(0.65, Math.min(2.6, (weather.humidityPct / 55) ** 1.25));
+    // Realistic baseline: minimum 3 hours (180m) for outdoor drying
+    const baseMinutes = 210;
+    const tempDelta = weather.tempC - 24;
+    const tempFactor = Math.max(0.75, Math.min(2.1, 1 - tempDelta * 0.025));
+    const humidityFactor = Math.max(0.8, Math.min(2.2, (weather.humidityPct / 50) ** 1.15));
     const windFactor = Math.max(
-      0.65,
-      Math.min(1.35, 1.15 - Math.min(weather.windKmh, 35) * 0.014)
+      0.78,
+      Math.min(1.25, 1.12 - Math.min(weather.windKmh, 35) * 0.011)
     );
-    const sunBonus = weather.isDaytime ? 0.85 + (weather.cloudPct / 100) * 0.2 : 1.3;
+    const sunBonus = weather.isDaytime ? 0.9 + (weather.cloudPct / 100) * 0.18 : 1.35;
+    const placementFactor = placement === 'shade' ? 1.3 : 1.0;
 
     const rawMinutes =
       baseMinutes *
@@ -87,12 +93,13 @@ export class DryingAnalyzer {
       humidityFactor *
       windFactor *
       sunBonus *
+      placementFactor *
       this.fabricConfig.dryingMultiplier;
-    const estimatedMinutes = Math.max(25, Math.min(600, Math.round(rawMinutes / 5) * 5));
+    const estimatedMinutes = Math.max(180, Math.min(720, Math.round(rawMinutes / 5) * 5));
 
     let dryingRate: DryingEstimate['dryingRate'] = 'moderate';
-    if (estimatedMinutes <= 85) dryingRate = 'fast';
-    else if (estimatedMinutes >= 210) dryingRate = 'slow';
+    if (estimatedMinutes <= 215) dryingRate = 'fast';
+    else if (estimatedMinutes >= 330) dryingRate = 'slow';
 
     const parts: string[] = [];
     if (weather.tempC >= 26) parts.push('warm air');
@@ -103,6 +110,8 @@ export class DryingAnalyzer {
 
     if (weather.windKmh >= 12) parts.push('steady breeze');
     else if (weather.windKmh < 5) parts.push('calm wind');
+
+    if (placement === 'shade') parts.push('shaded area');
 
     const label = this.fabricConfig.label.toLowerCase();
     const summary =

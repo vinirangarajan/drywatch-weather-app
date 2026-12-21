@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { COLORS } from './src/theme';
+import { resolveThemeColors } from './src/theme';
 import {
   AlertHistoryItem,
   AlertThresholds,
   DEFAULT_SESSION,
   DEFAULT_THRESHOLDS,
+  DryingPlacement,
   DryingSession,
   FabricType,
   LocationInfo,
+  ThemeMode,
   WeatherBundle,
 } from './src/types/weather';
 import { DryingAnalyzer } from './src/services/dryingEngine';
@@ -23,9 +25,11 @@ import {
   clearAlertHistory,
   getAlertHistory,
   getStoredLocation,
+  getStoredThemeMode,
   getStoredThresholds,
   setStoredLocation,
   setStoredSession,
+  setStoredThemeMode,
   setStoredThresholds,
 } from './src/services/storage';
 import { initNotifications, sendWeatherAlertNotification } from './src/services/notifications';
@@ -36,6 +40,13 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 type TabKey = 'home' | 'alerts' | 'settings';
 
 export default function App() {
+  const systemScheme = useColorScheme();
+  const [themeMode, setThemeMode] = useState<ThemeMode>('system');
+  const colors = useMemo(
+    () => resolveThemeColors(themeMode, systemScheme),
+    [themeMode, systemScheme]
+  );
+
   const [tab, setTab] = useState<TabKey>('home');
   const [location, setLocation] = useState<LocationInfo | null>(null);
   const [thresholds, setThresholds] = useState<AlertThresholds>(DEFAULT_THRESHOLDS);
@@ -123,17 +134,20 @@ export default function App() {
     let mounted = true;
     (async () => {
       await initNotifications();
-      const [savedLoc, savedThresh, savedSess, savedHist] = await Promise.all([
-        getStoredLocation(),
-        getStoredThresholds(),
-        dryingSessionManager.load(),
-        getAlertHistory(),
-      ]);
+      const [savedLoc, savedThresh, savedSess, savedHist, savedTheme] =
+        await Promise.all([
+          getStoredLocation(),
+          getStoredThresholds(),
+          dryingSessionManager.load(),
+          getAlertHistory(),
+          getStoredThemeMode(),
+        ]);
 
       if (!mounted) return;
       setThresholds(savedThresh);
       setSession(savedSess);
       setHistory(savedHist);
+      setThemeMode(savedTheme);
 
       let activeLoc = savedLoc;
       if (!activeLoc) {
@@ -164,8 +178,8 @@ export default function App() {
 
   const estimate = useMemo(() => {
     if (!bundle) return null;
-    return analyzer.estimateTime(bundle.current);
-  }, [analyzer, bundle]);
+    return analyzer.estimateTime(bundle.current, session.placement);
+  }, [analyzer, bundle, session.placement]);
 
   const handleUseGps = async () => {
     setErrorMsg(null);
@@ -182,16 +196,36 @@ export default function App() {
     setSession(next);
   };
 
+  const handleSelectPlacement = async (placement: DryingPlacement) => {
+    const next = await dryingSessionManager.changePlacement(session, placement);
+    setSession(next);
+  };
+
+  const handleChangeTheme = async (mode: ThemeMode) => {
+    setThemeMode(mode);
+    await setStoredThemeMode(mode);
+  };
+
+  const handleCycleTheme = () => {
+    const order: ThemeMode[] = ['system', 'light', 'dark'];
+    const next = order[(order.indexOf(themeMode) + 1) % order.length];
+    void handleChangeTheme(next);
+  };
+
   const handleToggleSession = async () => {
     if (session.isActive) {
-      const stopped = await dryingSessionManager.stopSession(session.fabricType);
+      const stopped = await dryingSessionManager.stopSession(
+        session.fabricType,
+        session.placement
+      );
       setSession(stopped);
       return;
     }
 
     const { session: started, newHistory } = await dryingSessionManager.startSession({
       fabricType: session.fabricType,
-      estimatedMinutes: estimate?.estimatedMinutes ?? 90,
+      placement: session.placement,
+      estimatedMinutes: estimate?.estimatedMinutes ?? 180,
       thresholds,
       assessment,
     });
@@ -211,32 +245,18 @@ export default function App() {
     await setStoredThresholds(next);
   };
 
-  const handleSendTestNotification = async () => {
-    await initNotifications();
-    await sendWeatherAlertNotification(
-      'danger',
-      'Rain expected soon — Bring clothes inside!',
-      'This is a test notification from DryWatch to confirm delivery.',
-      thresholds.alertMode
-    );
-    const nextHist = await appendAlertHistory({
-      id: `${Date.now()}`,
-      timestamp: Date.now(),
-      level: 'danger',
-      title:
-        thresholds.alertMode === 'alarm' ? 'Test Weather Alarm' : 'Test Weather Alert',
-      message: `Verified ${thresholds.alertMode} delivery on this device.`,
-    });
-    setHistory(nextHist);
-  };
-
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+      <SafeAreaView
+        style={[styles.root, { backgroundColor: colors.bg }]}
+        edges={['top', 'bottom']}
+      >
+        <StatusBar style={colors.isDark ? 'light' : 'dark'} />
         <View style={styles.body}>
           {tab === 'home' && (
             <HomeScreen
+              colors={colors}
+              themeMode={themeMode}
               bundle={bundle}
               assessment={assessment}
               estimate={estimate}
@@ -247,9 +267,11 @@ export default function App() {
               alertMode={thresholds.alertMode}
               onRefresh={() => void loadWeather(location)}
               onSelectFabric={(f) => void handleSelectFabric(f)}
+              onSelectPlacement={(p) => void handleSelectPlacement(p)}
               onSelectAlertMode={(mode) =>
                 void handleUpdateThresholds({ ...thresholds, alertMode: mode })
               }
+              onCycleTheme={handleCycleTheme}
               onToggleSession={() => void handleToggleSession()}
               onUseGps={() => void handleUseGps()}
               onOpenSettings={() => setTab('settings')}
@@ -258,8 +280,11 @@ export default function App() {
 
           {tab === 'alerts' && (
             <AlertsScreen
+              colors={colors}
               history={history}
-              onSendTestNotification={() => void handleSendTestNotification()}
+              isMonitoring={session.isActive}
+              alertMode={thresholds.alertMode}
+              locationName={bundle?.location.name ?? location?.name ?? null}
               onClearHistory={() => {
                 void clearAlertHistory();
                 setHistory([]);
@@ -269,8 +294,11 @@ export default function App() {
 
           {tab === 'settings' && (
             <SettingsScreen
+              colors={colors}
+              themeMode={themeMode}
               location={location}
               thresholds={thresholds}
+              onChangeTheme={handleChangeTheme}
               onSelectLocation={handleSelectLocation}
               onUseGps={handleUseGps}
               onUpdateThresholds={handleUpdateThresholds}
@@ -279,17 +307,25 @@ export default function App() {
         </View>
 
         {/* Bottom Tab Bar */}
-        <View style={styles.tabBar}>
+        <View
+          style={[
+            styles.tabBar,
+            { backgroundColor: colors.surface, borderTopColor: colors.border },
+          ]}
+        >
           <Pressable style={styles.tabItem} onPress={() => setTab('home')}>
             <Ionicons
               name={tab === 'home' ? 'shirt' : 'shirt-outline'}
               size={22}
-              color={tab === 'home' ? COLORS.primary : COLORS.textMuted}
+              color={tab === 'home' ? colors.primary : colors.textMuted}
             />
             <Text
               style={[
                 styles.tabLabel,
-                tab === 'home' && { color: COLORS.primary, fontWeight: '700' },
+                {
+                  color: tab === 'home' ? colors.primary : colors.textMuted,
+                  fontWeight: tab === 'home' ? '700' : '600',
+                },
               ]}
             >
               Drying
@@ -300,12 +336,15 @@ export default function App() {
             <Ionicons
               name={tab === 'alerts' ? 'notifications' : 'notifications-outline'}
               size={22}
-              color={tab === 'alerts' ? COLORS.primary : COLORS.textMuted}
+              color={tab === 'alerts' ? colors.primary : colors.textMuted}
             />
             <Text
               style={[
                 styles.tabLabel,
-                tab === 'alerts' && { color: COLORS.primary, fontWeight: '700' },
+                {
+                  color: tab === 'alerts' ? colors.primary : colors.textMuted,
+                  fontWeight: tab === 'alerts' ? '700' : '600',
+                },
               ]}
             >
               Alerts{history.length > 0 ? ` (${history.length})` : ''}
@@ -316,12 +355,15 @@ export default function App() {
             <Ionicons
               name={tab === 'settings' ? 'settings' : 'settings-outline'}
               size={22}
-              color={tab === 'settings' ? COLORS.primary : COLORS.textMuted}
+              color={tab === 'settings' ? colors.primary : colors.textMuted}
             />
             <Text
               style={[
                 styles.tabLabel,
-                tab === 'settings' && { color: COLORS.primary, fontWeight: '700' },
+                {
+                  color: tab === 'settings' ? colors.primary : colors.textMuted,
+                  fontWeight: tab === 'settings' ? '700' : '600',
+                },
               ]}
             >
               Settings
@@ -334,13 +376,11 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
+  root: { flex: 1 },
   body: { flex: 1 },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: COLORS.surface,
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
     paddingVertical: 8,
   },
   tabItem: {
@@ -351,7 +391,5 @@ const styles = StyleSheet.create({
   },
   tabLabel: {
     fontSize: 11,
-    color: COLORS.textMuted,
-    fontWeight: '600',
   },
 });

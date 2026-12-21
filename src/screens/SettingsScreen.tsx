@@ -10,21 +10,27 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS } from '../theme';
-import { AlertMode, AlertThresholds, LocationInfo } from '../types/weather';
+import { ThemeColors } from '../theme';
+import { AlertMode, AlertThresholds, LocationInfo, ThemeMode } from '../types/weather';
 import { weatherService } from '../services/weatherApi';
 
 interface SettingsScreenProps {
+  colors: ThemeColors;
+  themeMode: ThemeMode;
   location: LocationInfo | null;
   thresholds: AlertThresholds;
+  onChangeTheme: (mode: ThemeMode) => Promise<void>;
   onSelectLocation: (loc: LocationInfo) => Promise<void>;
   onUseGps: () => Promise<void>;
   onUpdateThresholds: (next: AlertThresholds) => Promise<void>;
 }
 
 export function SettingsScreen({
+  colors,
+  themeMode,
   location,
   thresholds,
+  onChangeTheme,
   onSelectLocation,
   onUseGps,
   onUpdateThresholds,
@@ -64,35 +70,107 @@ export function SettingsScreen({
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Settings</Text>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.bg }]}
+      contentContainerStyle={styles.content}
+    >
+      <Text style={[styles.title, { color: colors.text }]}>Settings</Text>
+
+      {/* Appearance: System / Light / Dark */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Appearance</Text>
+        <View style={styles.themeRow}>
+          {(
+            [
+              { id: 'system', label: 'System', icon: 'phone-portrait-outline' },
+              { id: 'light', label: 'Light', icon: 'sunny-outline' },
+              { id: 'dark', label: 'Dark', icon: 'moon-outline' },
+            ] as const
+          ).map((item) => {
+            const selected = themeMode === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => void onChangeTheme(item.id)}
+                style={[
+                  styles.themeBtn,
+                  {
+                    backgroundColor: selected ? colors.primaryLight : colors.bg,
+                    borderColor: selected ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={item.icon}
+                  size={16}
+                  color={selected ? colors.primary : colors.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.themeBtnText,
+                    { color: selected ? colors.primary : colors.textSecondary },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
 
       {/* Location Selection */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Drying Location</Text>
-        <Text style={styles.helpText}>
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <Text style={[styles.cardTitle, { color: colors.text }]}>Drying Location</Text>
+        <Text style={[styles.helpText, { color: colors.textSecondary }]}>
           Current:{' '}
           {location
             ? `${location.name}${location.country ? `, ${location.country}` : ''}`
             : 'Not set'}
         </Text>
 
-        <Pressable style={styles.secondaryBtn} onPress={onUseGps}>
-          <Ionicons name="navigate-outline" size={18} color={COLORS.primary} />
-          <Text style={styles.secondaryBtnText}>Use Current GPS Location</Text>
+        <Pressable
+          style={[styles.secondaryBtn, { backgroundColor: colors.primaryLight }]}
+          onPress={onUseGps}
+        >
+          <Ionicons name="navigate-outline" size={18} color={colors.primary} />
+          <Text style={[styles.secondaryBtnText, { color: colors.primary }]}>
+            Use Current GPS Location
+          </Text>
         </Pressable>
 
         <View style={styles.searchRow}>
           <TextInput
-            style={[styles.input, { flex: 1 }]}
+            style={[
+              styles.input,
+              {
+                flex: 1,
+                backgroundColor: colors.bg,
+                borderColor: colors.border,
+                color: colors.text,
+              },
+            ]}
             value={cityQuery}
             onChangeText={setCityQuery}
             placeholder="Or search city (e.g. Mumbai)"
-            placeholderTextColor={COLORS.textMuted}
+            placeholderTextColor={colors.textMuted}
             returnKeyType="search"
             onSubmitEditing={handleSearchCity}
           />
-          <Pressable style={styles.searchBtn} onPress={handleSearchCity}>
+          <Pressable
+            style={[styles.searchBtn, { backgroundColor: colors.primary }]}
+            onPress={handleSearchCity}
+          >
             {searching ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
@@ -101,20 +179,22 @@ export function SettingsScreen({
           </Pressable>
         </View>
 
-        {searchError && <Text style={styles.errorText}>{searchError}</Text>}
+        {searchError && (
+          <Text style={[styles.errorText, { color: colors.dangerText }]}>{searchError}</Text>
+        )}
 
         {results.map((item) => (
           <Pressable
             key={`${item.lat}-${item.lon}`}
-            style={styles.resultRow}
+            style={[styles.resultRow, { borderTopColor: colors.border }]}
             onPress={() => {
               void onSelectLocation(item);
               setResults([]);
               setCityQuery('');
             }}
           >
-            <Ionicons name="location-outline" size={16} color={COLORS.primary} />
-            <Text style={styles.resultText}>
+            <Ionicons name="location-outline" size={16} color={colors.primary} />
+            <Text style={[styles.resultText, { color: colors.text }]}>
               {item.name}
               {item.country ? `, ${item.country}` : ''}
             </Text>
@@ -122,17 +202,31 @@ export function SettingsScreen({
         ))}
       </View>
 
-      {/* Damage Alert Thresholds */}
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Alert Style & Thresholds</Text>
+      {/* Alert Style & Thresholds */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <Text style={[styles.cardTitle, { color: colors.text }]}>
+          Alert Style & Thresholds
+        </Text>
 
         <View style={styles.modeBox}>
-          <Text style={styles.stepperLabel}>When Weather Threatens Clothes</Text>
+          <Text style={[styles.stepperLabel, { color: colors.text }]}>
+            When Weather Threatens Clothes
+          </Text>
           <View style={styles.modeRow}>
             <Pressable
               style={[
                 styles.modeBtn,
-                thresholds.alertMode === 'alert' && styles.modeBtnSelected,
+                {
+                  backgroundColor:
+                    thresholds.alertMode === 'alert' ? colors.primaryLight : colors.bg,
+                  borderColor:
+                    thresholds.alertMode === 'alert' ? colors.primary : colors.border,
+                },
               ]}
               onPress={() => setAlertMode('alert')}
             >
@@ -140,13 +234,20 @@ export function SettingsScreen({
                 name="notifications-outline"
                 size={16}
                 color={
-                  thresholds.alertMode === 'alert' ? COLORS.primary : COLORS.textSecondary
+                  thresholds.alertMode === 'alert'
+                    ? colors.primary
+                    : colors.textSecondary
                 }
               />
               <Text
                 style={[
                   styles.modeBtnText,
-                  thresholds.alertMode === 'alert' && styles.modeBtnTextSelected,
+                  {
+                    color:
+                      thresholds.alertMode === 'alert'
+                        ? colors.primary
+                        : colors.textSecondary,
+                  },
                 ]}
               >
                 Send Alert
@@ -156,7 +257,14 @@ export function SettingsScreen({
             <Pressable
               style={[
                 styles.modeBtn,
-                thresholds.alertMode === 'alarm' && styles.modeBtnAlarmSelected,
+                {
+                  backgroundColor:
+                    thresholds.alertMode === 'alarm' ? colors.dangerBg : colors.bg,
+                  borderColor:
+                    thresholds.alertMode === 'alarm'
+                      ? colors.dangerBorder
+                      : colors.border,
+                },
               ]}
               onPress={() => setAlertMode('alarm')}
             >
@@ -165,103 +273,122 @@ export function SettingsScreen({
                 size={16}
                 color={
                   thresholds.alertMode === 'alarm'
-                    ? COLORS.dangerText
-                    : COLORS.textSecondary
+                    ? colors.dangerText
+                    : colors.textSecondary
                 }
               />
               <Text
                 style={[
                   styles.modeBtnText,
-                  thresholds.alertMode === 'alarm' && styles.modeBtnAlarmTextSelected,
+                  {
+                    color:
+                      thresholds.alertMode === 'alarm'
+                        ? colors.dangerText
+                        : colors.textSecondary,
+                  },
                 ]}
               >
                 Trigger Alarm
               </Text>
             </Pressable>
           </View>
-          <Text style={styles.stepperSub}>
+          <Text style={[styles.stepperSub, { color: colors.textMuted }]}>
             {thresholds.alertMode === 'alarm'
               ? 'Loud urgent alarm with heavy vibration when rain, storm, snow, or heavy breeze hits.'
               : 'Standard notification alert when weather threatens your drying clothes.'}
           </Text>
         </View>
 
-        <View style={styles.stepperRow}>
+        <View style={[styles.stepperRow, { borderTopColor: colors.border }]}>
           <View style={styles.stepperInfo}>
-            <Text style={styles.stepperLabel}>Max Safe Wind</Text>
-            <Text style={styles.stepperSub}>
+            <Text style={[styles.stepperLabel, { color: colors.text }]}>Max Safe Wind</Text>
+            <Text style={[styles.stepperSub, { color: colors.textMuted }]}>
               Alert if wind reaches {thresholds.maxWindKmh} km/h
             </Text>
           </View>
           <View style={styles.stepperBtns}>
             <Pressable
-              style={styles.stepBtn}
+              style={[styles.stepBtn, { backgroundColor: colors.surfaceMuted }]}
               onPress={() => adjustThreshold('maxWindKmh', -5, 10, 60)}
             >
-              <Text style={styles.stepBtnText}>-</Text>
+              <Text style={[styles.stepBtnText, { color: colors.text }]}>-</Text>
             </Pressable>
-            <Text style={styles.stepValue}>{thresholds.maxWindKmh}</Text>
+            <Text style={[styles.stepValue, { color: colors.text }]}>
+              {thresholds.maxWindKmh}
+            </Text>
             <Pressable
-              style={styles.stepBtn}
+              style={[styles.stepBtn, { backgroundColor: colors.surfaceMuted }]}
               onPress={() => adjustThreshold('maxWindKmh', 5, 10, 60)}
             >
-              <Text style={styles.stepBtnText}>+</Text>
+              <Text style={[styles.stepBtnText, { color: colors.text }]}>+</Text>
             </Pressable>
           </View>
         </View>
 
-        <View style={styles.stepperRow}>
+        <View style={[styles.stepperRow, { borderTopColor: colors.border }]}>
           <View style={styles.stepperInfo}>
-            <Text style={styles.stepperLabel}>Max Safe Humidity</Text>
-            <Text style={styles.stepperSub}>
+            <Text style={[styles.stepperLabel, { color: colors.text }]}>
+              Max Safe Humidity
+            </Text>
+            <Text style={[styles.stepperSub, { color: colors.textMuted }]}>
               Caution if humidity reaches {thresholds.maxHumidityPct}%
             </Text>
           </View>
           <View style={styles.stepperBtns}>
             <Pressable
-              style={styles.stepBtn}
+              style={[styles.stepBtn, { backgroundColor: colors.surfaceMuted }]}
               onPress={() => adjustThreshold('maxHumidityPct', -5, 60, 95)}
             >
-              <Text style={styles.stepBtnText}>-</Text>
+              <Text style={[styles.stepBtnText, { color: colors.text }]}>-</Text>
             </Pressable>
-            <Text style={styles.stepValue}>{thresholds.maxHumidityPct}%</Text>
+            <Text style={[styles.stepValue, { color: colors.text }]}>
+              {thresholds.maxHumidityPct}%
+            </Text>
             <Pressable
-              style={styles.stepBtn}
+              style={[styles.stepBtn, { backgroundColor: colors.surfaceMuted }]}
               onPress={() => adjustThreshold('maxHumidityPct', 5, 60, 95)}
             >
-              <Text style={styles.stepBtnText}>+</Text>
+              <Text style={[styles.stepBtnText, { color: colors.text }]}>+</Text>
             </Pressable>
           </View>
         </View>
 
-        <View style={styles.stepperRow}>
+        <View style={[styles.stepperRow, { borderTopColor: colors.border }]}>
           <View style={styles.stepperInfo}>
-            <Text style={styles.stepperLabel}>Rain Probability Trigger</Text>
-            <Text style={styles.stepperSub}>
+            <Text style={[styles.stepperLabel, { color: colors.text }]}>
+              Rain Probability Trigger
+            </Text>
+            <Text style={[styles.stepperSub, { color: colors.textMuted }]}>
               Caution if rain chance ≥ {thresholds.minRainProbPct}%
             </Text>
           </View>
           <View style={styles.stepperBtns}>
             <Pressable
-              style={styles.stepBtn}
+              style={[styles.stepBtn, { backgroundColor: colors.surfaceMuted }]}
               onPress={() => adjustThreshold('minRainProbPct', -5, 15, 80)}
             >
-              <Text style={styles.stepBtnText}>-</Text>
+              <Text style={[styles.stepBtnText, { color: colors.text }]}>-</Text>
             </Pressable>
-            <Text style={styles.stepValue}>{thresholds.minRainProbPct}%</Text>
+            <Text style={[styles.stepValue, { color: colors.text }]}>
+              {thresholds.minRainProbPct}%
+            </Text>
             <Pressable
-              style={styles.stepBtn}
+              style={[styles.stepBtn, { backgroundColor: colors.surfaceMuted }]}
               onPress={() => adjustThreshold('minRainProbPct', 5, 15, 80)}
             >
-              <Text style={styles.stepBtnText}>+</Text>
+              <Text style={[styles.stepBtnText, { color: colors.text }]}>+</Text>
             </Pressable>
           </View>
         </View>
 
-        <View style={styles.switchRow}>
+        <View style={[styles.switchRow, { borderTopColor: colors.border }]}>
           <View style={styles.stepperInfo}>
-            <Text style={styles.stepperLabel}>Drying Complete Reminder</Text>
-            <Text style={styles.stepperSub}>Notify when estimated drying time ends</Text>
+            <Text style={[styles.stepperLabel, { color: colors.text }]}>
+              Drying Complete Reminder
+            </Text>
+            <Text style={[styles.stepperSub, { color: colors.textMuted }]}>
+              Notify when estimated drying time ends
+            </Text>
           </View>
           <Switch
             value={thresholds.notifyOnDryingComplete}
@@ -276,87 +403,88 @@ export function SettingsScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
+  container: { flex: 1 },
   content: { padding: 16, paddingBottom: 32, gap: 14 },
-  title: { fontSize: 22, fontWeight: '800', color: COLORS.text },
+  title: { fontSize: 22, fontWeight: '800' },
   card: {
-    backgroundColor: COLORS.surface,
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: COLORS.border,
     gap: 12,
   },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text },
-  helpText: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
-  input: {
-    backgroundColor: COLORS.bg,
+  cardTitle: { fontSize: 16, fontWeight: '700' },
+  helpText: { fontSize: 13, lineHeight: 18 },
+  themeRow: { flexDirection: 'row', gap: 8 },
+  themeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: COLORS.border,
+  },
+  themeBtnText: { fontSize: 13, fontWeight: '700' },
+  input: {
+    borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: COLORS.text,
   },
   secondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: COLORS.primaryLight,
     paddingVertical: 11,
     borderRadius: 10,
   },
-  secondaryBtnText: { color: COLORS.primary, fontWeight: '700', fontSize: 14 },
+  secondaryBtnText: { fontWeight: '700', fontSize: 14 },
   searchRow: { flexDirection: 'row', gap: 8 },
   searchBtn: {
-    backgroundColor: COLORS.primary,
     width: 44,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  errorText: { fontSize: 13, color: COLORS.dangerText },
+  errorText: { fontSize: 13 },
   resultRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
   },
-  resultText: { fontSize: 14, color: COLORS.text, fontWeight: '500' },
+  resultText: { fontSize: 14, fontWeight: '500' },
   stepperRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    paddingTop: 6,
+    paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
   },
   stepperInfo: { flex: 1, gap: 2 },
-  stepperLabel: { fontSize: 14, fontWeight: '600', color: COLORS.text },
-  stepperSub: { fontSize: 12, color: COLORS.textMuted },
+  stepperLabel: { fontSize: 14, fontWeight: '600' },
+  stepperSub: { fontSize: 12 },
   stepperBtns: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stepBtn: {
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepBtnText: { fontSize: 18, fontWeight: '700', color: COLORS.text },
-  stepValue: { minWidth: 40, textAlign: 'center', fontWeight: '700', color: COLORS.text },
+  stepBtnText: { fontSize: 18, fontWeight: '700' },
+  stepValue: { minWidth: 40, textAlign: 'center', fontWeight: '700' },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
   },
   modeBox: { gap: 8 },
   modeRow: { flexDirection: 'row', gap: 10 },
@@ -368,19 +496,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 10,
     borderRadius: 10,
-    backgroundColor: COLORS.bg,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  modeBtnSelected: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primary,
-  },
-  modeBtnAlarmSelected: {
-    backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-  },
-  modeBtnText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
-  modeBtnTextSelected: { color: COLORS.primary, fontWeight: '700' },
-  modeBtnAlarmTextSelected: { color: COLORS.dangerText, fontWeight: '700' },
+  modeBtnText: { fontSize: 13, fontWeight: '700' },
 });

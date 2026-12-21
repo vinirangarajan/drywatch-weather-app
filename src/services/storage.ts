@@ -6,25 +6,26 @@ import {
   DEFAULT_THRESHOLDS,
   DryingSession,
   LocationInfo,
+  ThemeMode,
 } from '../types/weather';
 
 const KEYS = {
-  API_KEY: '@drywatch/owm_api_key',
   LOCATION: '@drywatch/location',
   THRESHOLDS: '@drywatch/thresholds',
   SESSION: '@drywatch/drying_session',
   HISTORY: '@drywatch/alert_history',
   DONE_NOTIF_ID: '@drywatch/done_notif_id',
+  THEME: '@drywatch/theme_mode',
 };
 
-export async function getStoredApiKey(): Promise<string> {
-  const saved = await AsyncStorage.getItem(KEYS.API_KEY);
-  if (saved && saved.trim()) return saved.trim();
-  return (process.env.EXPO_PUBLIC_OPENWEATHER_API_KEY ?? '').trim();
+export async function getStoredThemeMode(): Promise<ThemeMode> {
+  const saved = await AsyncStorage.getItem(KEYS.THEME);
+  if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+  return 'system';
 }
 
-export async function setStoredApiKey(key: string): Promise<void> {
-  await AsyncStorage.setItem(KEYS.API_KEY, key.trim());
+export async function setStoredThemeMode(mode: ThemeMode): Promise<void> {
+  await AsyncStorage.setItem(KEYS.THEME, mode);
 }
 
 export async function getStoredLocation(): Promise<LocationInfo | null> {

@@ -99,6 +99,9 @@ export interface DryingEstimate {
   summary: string;
 }
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+export type DryingPlacement = 'sun' | 'shade';
+
 export type AlertMode = 'alert' | 'alarm';
 
 export interface AlertThresholds {
@@ -122,6 +125,7 @@ export interface DryingSession {
   startedAt: number | null;
   estimatedDoneAt: number | null;
   fabricType: FabricType;
+  placement: DryingPlacement;
   lastAlertAt: number | null;
   lastAlertSignature: string | null;
 }
@@ -131,6 +135,7 @@ export const DEFAULT_SESSION: DryingSession = {
   startedAt: null,
   estimatedDoneAt: null,
   fabricType: 'everyday',
+  placement: 'sun',
   lastAlertAt: null,
   lastAlertSignature: null,
 };

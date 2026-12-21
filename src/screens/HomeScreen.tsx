@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -9,19 +9,24 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS } from '../theme';
+import { ThemeColors } from '../theme';
 import {
   AlertMode,
   DamageAssessment,
   DryingEstimate,
+  DryingPlacement,
   DryingSession,
   FABRIC_OPTIONS,
   FabricType,
+  ForecastSlot,
+  ThemeMode,
   WeatherBundle,
 } from '../types/weather';
 import { formatDuration } from '../services/dryingEngine';
 
 interface HomeScreenProps {
+  colors: ThemeColors;
+  themeMode: ThemeMode;
   bundle: WeatherBundle | null;
   assessment: DamageAssessment | null;
   estimate: DryingEstimate | null;
@@ -32,13 +37,17 @@ interface HomeScreenProps {
   alertMode: AlertMode;
   onRefresh: () => void;
   onSelectFabric: (fabric: FabricType) => void;
+  onSelectPlacement: (placement: DryingPlacement) => void;
   onSelectAlertMode: (mode: AlertMode) => void;
+  onCycleTheme: () => void;
   onToggleSession: () => void;
   onUseGps: () => void;
   onOpenSettings: () => void;
 }
 
 export function HomeScreen({
+  colors,
+  themeMode,
   bundle,
   assessment,
   estimate,
@@ -49,94 +58,189 @@ export function HomeScreen({
   alertMode,
   onRefresh,
   onSelectFabric,
+  onSelectPlacement,
   onSelectAlertMode,
+  onCycleTheme,
   onToggleSession,
   onUseGps,
   onOpenSettings,
 }: HomeScreenProps) {
+  const [selectedSlot, setSelectedSlot] = useState<ForecastSlot | null>(null);
+
   const riskStyle =
     assessment?.level === 'danger'
       ? {
-          bg: COLORS.dangerBg,
-          border: COLORS.dangerBorder,
-          text: COLORS.dangerText,
+          bg: colors.dangerBg,
+          border: colors.dangerBorder,
+          text: colors.dangerText,
           icon: 'warning' as const,
         }
       : assessment?.level === 'caution'
       ? {
-          bg: COLORS.cautionBg,
-          border: COLORS.cautionBorder,
-          text: COLORS.cautionText,
+          bg: colors.cautionBg,
+          border: colors.cautionBorder,
+          text: colors.cautionText,
           icon: 'alert-circle' as const,
         }
       : {
-          bg: COLORS.safeBg,
-          border: COLORS.safeBorder,
-          text: COLORS.safeText,
+          bg: colors.safeBg,
+          border: colors.safeBorder,
+          text: colors.safeText,
           icon: 'checkmark-circle' as const,
         };
 
-  const remainingMins =
-    session.isActive && session.estimatedDoneAt
-      ? Math.max(0, Math.round((session.estimatedDoneAt - Date.now()) / 60000))
-      : null;
+  const selectedFabricInfo = useMemo(
+    () => FABRIC_OPTIONS.find((f) => f.id === session.fabricType) ?? FABRIC_OPTIONS[0],
+    [session.fabricType]
+  );
+
+  const progressInfo = useMemo(() => {
+    if (!session.isActive || !session.startedAt || !session.estimatedDoneAt) return null;
+    const total = Math.max(1, session.estimatedDoneAt - session.startedAt);
+    const elapsed = Math.max(0, Date.now() - session.startedAt);
+    const pct = Math.min(100, Math.round((elapsed / total) * 100));
+    const remainingMins = Math.max(
+      0,
+      Math.round((session.estimatedDoneAt - Date.now()) / 60000)
+    );
+    const doneTimeStr = new Date(session.estimatedDoneAt).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return { pct, remainingMins, doneTimeStr };
+  }, [session.isActive, session.startedAt, session.estimatedDoneAt]);
+
+  const dryingScore = useMemo(() => {
+    if (!bundle) return null;
+    if (assessment?.level === 'danger') return 20;
+    const tempScore = Math.min(40, Math.max(10, (bundle.current.tempC / 32) * 40));
+    const humScore = Math.min(
+      40,
+      Math.max(5, ((100 - bundle.current.humidityPct) / 65) * 40)
+    );
+    const windScore = Math.min(20, Math.max(5, (bundle.current.windKmh / 20) * 20));
+    return Math.min(99, Math.round(tempScore + humScore + windScore));
+  }, [assessment?.level, bundle]);
+
+  const themeIcon =
+    themeMode === 'dark'
+      ? 'moon'
+      : themeMode === 'light'
+      ? 'sunny'
+      : 'contrast-outline';
 
   return (
     <ScrollView
-      style={styles.container}
+      style={[styles.container, { backgroundColor: colors.bg }]}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={loading}
+          onRefresh={onRefresh}
+          tintColor={colors.primary}
+        />
+      }
     >
-      {/* Top Location Bar */}
+      {/* Top Location + Quick Theme + Settings Bar */}
       <View style={styles.headerRow}>
-        <Pressable style={styles.locationPill} onPress={onUseGps}>
-          <Ionicons name="location" size={16} color={COLORS.primary} />
-          <Text style={styles.locationText} numberOfLines={1}>
+        <Pressable
+          style={[
+            styles.locationPill,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+          onPress={onUseGps}
+        >
+          <Ionicons name="location" size={16} color={colors.primary} />
+          <Text style={[styles.locationText, { color: colors.text }]} numberOfLines={1}>
             {bundle?.location.name ?? 'Tap to detect GPS location'}
             {bundle?.location.country ? `, ${bundle.location.country}` : ''}
           </Text>
-          <Ionicons name="refresh-circle-outline" size={18} color={COLORS.textMuted} />
+          <Ionicons name="refresh-circle-outline" size={18} color={colors.textMuted} />
         </Pressable>
 
-        <Pressable style={styles.iconBtn} onPress={onOpenSettings}>
-          <Ionicons name="options-outline" size={20} color={COLORS.text} />
+        <Pressable
+          style={[
+            styles.iconBtn,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+          onPress={onCycleTheme}
+          accessibilityLabel="Switch theme"
+        >
+          <Ionicons name={themeIcon} size={20} color={colors.primary} />
+        </Pressable>
+
+        <Pressable
+          style={[
+            styles.iconBtn,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+          onPress={onOpenSettings}
+          accessibilityLabel="Open settings"
+        >
+          <Ionicons name="options-outline" size={20} color={colors.text} />
         </Pressable>
       </View>
 
       {/* Prompt if no location set yet */}
       {!hasLocation && !loading && (
-        <View style={styles.setupCard}>
-          <Ionicons name="navigate-circle-outline" size={32} color={COLORS.primary} />
-          <Text style={styles.setupTitle}>Set your drying location</Text>
-          <Text style={styles.setupSub}>
-            Allow GPS or search your city so DryWatch can monitor local rain, wind, and humidity.
+        <View
+          style={[
+            styles.setupCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Ionicons name="navigate-circle-outline" size={34} color={colors.primary} />
+          <Text style={[styles.setupTitle, { color: colors.text }]}>
+            Set your drying location
+          </Text>
+          <Text style={[styles.setupSub, { color: colors.textSecondary }]}>
+            Allow GPS or search your city so DryWatch can monitor local rain, storm, snow,
+            and heavy breeze.
           </Text>
           <View style={styles.setupActions}>
-            <Pressable style={styles.setupBtnPrimary} onPress={onUseGps}>
+            <Pressable
+              style={[styles.setupBtnPrimary, { backgroundColor: colors.primary }]}
+              onPress={onUseGps}
+            >
               <Text style={styles.setupBtnPrimaryText}>Use GPS</Text>
             </Pressable>
-            <Pressable style={styles.setupBtnSecondary} onPress={onOpenSettings}>
-              <Text style={styles.setupBtnSecondaryText}>Search City</Text>
+            <Pressable
+              style={[
+                styles.setupBtnSecondary,
+                { backgroundColor: colors.primaryLight },
+              ]}
+              onPress={onOpenSettings}
+            >
+              <Text style={[styles.setupBtnSecondaryText, { color: colors.primary }]}>
+                Search City
+              </Text>
             </Pressable>
           </View>
         </View>
       )}
 
       {errorMsg && (
-        <View style={styles.errorBox}>
-          <Ionicons name="cloud-offline-outline" size={18} color={COLORS.dangerText} />
-          <Text style={styles.errorText}>{errorMsg}</Text>
+        <View
+          style={[
+            styles.errorBox,
+            { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder },
+          ]}
+        >
+          <Ionicons name="cloud-offline-outline" size={18} color={colors.dangerText} />
+          <Text style={[styles.errorText, { color: colors.dangerText }]}>{errorMsg}</Text>
         </View>
       )}
 
       {loading && !bundle ? (
-        <View style={styles.loadingCard}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.loadingText}>Checking local weather...</Text>
+        <View style={[styles.loadingCard, { backgroundColor: colors.surface }]}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
+            Checking local weather...
+          </Text>
         </View>
       ) : null}
 
-      {/* Weather Damage Risk Banner */}
+      {/* Weather Damage Risk Banner + Drying Score */}
       {assessment && (
         <View
           style={[
@@ -149,6 +253,18 @@ export function HomeScreen({
             <Text style={[styles.riskTitle, { color: riskStyle.text }]}>
               {assessment.headline}
             </Text>
+            {dryingScore !== null && (
+              <View
+                style={[
+                  styles.scorePill,
+                  { backgroundColor: colors.surface, borderColor: riskStyle.border },
+                ]}
+              >
+                <Text style={[styles.scoreText, { color: riskStyle.text }]}>
+                  {dryingScore}% Score
+                </Text>
+              </View>
+            )}
           </View>
           <Text style={[styles.riskSub, { color: riskStyle.text }]}>
             {assessment.subtext}
@@ -165,20 +281,31 @@ export function HomeScreen({
         </View>
       )}
 
-      {/* Drying Session + Estimator Card */}
-      <View style={styles.card}>
+      {/* Interactive Laundry Drying Monitor Card */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
         <View style={styles.cardHeaderRow}>
-          <Text style={styles.cardTitle}>Laundry Drying Monitor</Text>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>
+            Laundry Drying Monitor
+          </Text>
           <View
             style={[
               styles.statusBadge,
-              session.isActive ? styles.statusActive : styles.statusIdle,
+              {
+                backgroundColor: session.isActive ? colors.safeBg : colors.surfaceMuted,
+              },
             ]}
           >
             <Text
               style={[
                 styles.statusBadgeText,
-                session.isActive ? styles.statusActiveText : styles.statusIdleText,
+                {
+                  color: session.isActive ? colors.safeText : colors.textMuted,
+                },
               ]}
             >
               {session.isActive ? 'Monitoring Active' : 'Not Drying'}
@@ -187,7 +314,7 @@ export function HomeScreen({
         </View>
 
         {/* Fabric Selector */}
-        <Text style={styles.sectionLabel}>Fabric Type</Text>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>Fabric Type</Text>
         <View style={styles.fabricRow}>
           {FABRIC_OPTIONS.map((f) => {
             const selected = session.fabricType === f.id;
@@ -195,12 +322,20 @@ export function HomeScreen({
               <Pressable
                 key={f.id}
                 onPress={() => onSelectFabric(f.id)}
-                style={[styles.fabricChip, selected && styles.fabricChipSelected]}
+                style={[
+                  styles.fabricChip,
+                  {
+                    backgroundColor: selected
+                      ? colors.primaryLight
+                      : colors.surfaceMuted,
+                    borderColor: selected ? colors.primary : colors.border,
+                  },
+                ]}
               >
                 <Text
                   style={[
                     styles.fabricChipText,
-                    selected && styles.fabricChipTextSelected,
+                    { color: selected ? colors.primary : colors.textSecondary },
                   ]}
                 >
                   {f.label}
@@ -209,55 +344,136 @@ export function HomeScreen({
             );
           })}
         </View>
+        <Text style={[styles.fabricTip, { color: colors.textMuted }]}>
+          {selectedFabricInfo.description}
+        </Text>
 
-        {/* Drying Estimate Box */}
+        {/* Placement Selector: Sun vs Shade */}
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          Drying Spot
+        </Text>
+        <View style={styles.modeRow}>
+          {(
+            [
+              { id: 'sun', label: 'Direct Sun', icon: 'sunny-outline' },
+              { id: 'shade', label: 'Covered / Shade', icon: 'umbrella-outline' },
+            ] as const
+          ).map((spot) => {
+            const selected = session.placement === spot.id;
+            return (
+              <Pressable
+                key={spot.id}
+                onPress={() => onSelectPlacement(spot.id)}
+                style={[
+                  styles.modePill,
+                  {
+                    backgroundColor: selected
+                      ? colors.primaryLight
+                      : colors.surfaceMuted,
+                    borderColor: selected ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={spot.icon}
+                  size={15}
+                  color={selected ? colors.primary : colors.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.modePillText,
+                    { color: selected ? colors.primary : colors.textSecondary },
+                  ]}
+                >
+                  {spot.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Drying Estimate + Live Progress Bar */}
         {estimate && (
-          <View style={styles.estimateBox}>
+          <View
+            style={[
+              styles.estimateBox,
+              { backgroundColor: colors.bg, borderColor: colors.border },
+            ]}
+          >
             <View style={styles.estimateTop}>
               <View>
-                <Text style={styles.estimateLabel}>Estimated Drying Time</Text>
-                <Text style={styles.estimateValue}>{estimate.formattedTime}</Text>
+                <Text style={[styles.estimateLabel, { color: colors.textMuted }]}>
+                  Estimated Drying Time (Min 3h)
+                </Text>
+                <Text style={[styles.estimateValue, { color: colors.text }]}>
+                  {estimate.formattedTime}
+                </Text>
               </View>
-              <View style={styles.rateBadge}>
-                <Text style={styles.rateBadgeText}>
+              <View style={[styles.rateBadge, { backgroundColor: colors.primaryLight }]}>
+                <Text style={[styles.rateBadgeText, { color: colors.primary }]}>
                   {estimate.dryingRate.toUpperCase()}
                 </Text>
               </View>
             </View>
-            <Text style={styles.estimateSummary}>{estimate.summary}</Text>
+            <Text style={[styles.estimateSummary, { color: colors.textSecondary }]}>
+              {estimate.summary}
+            </Text>
 
-            {session.isActive && remainingMins !== null && (
-              <View style={styles.timerRow}>
-                <Ionicons name="time-outline" size={16} color={COLORS.primary} />
-                <Text style={styles.timerText}>
-                  {remainingMins > 0
-                    ? `Approx. ${formatDuration(remainingMins)} remaining`
-                    : 'Estimated drying time reached — check your clothes!'}
-                </Text>
+            {progressInfo && (
+              <View style={[styles.progressWrap, { borderTopColor: colors.border }]}>
+                <View style={styles.progressHeader}>
+                  <Text style={[styles.timerText, { color: colors.primary }]}>
+                    {progressInfo.remainingMins > 0
+                      ? `${formatDuration(progressInfo.remainingMins)} left • Done ~${progressInfo.doneTimeStr}`
+                      : 'Estimated drying time reached!'}
+                  </Text>
+                  <Text style={[styles.progressPct, { color: colors.textMuted }]}>
+                    {progressInfo.pct}%
+                  </Text>
+                </View>
+                <View
+                  style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}
+                >
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        backgroundColor: colors.primary,
+                        width: `${progressInfo.pct}%`,
+                      },
+                    ]}
+                  />
+                </View>
               </View>
             )}
           </View>
         )}
 
         {/* Notification Style: Alert vs Alarm */}
-        <Text style={styles.sectionLabel}>When Rain, Storm, Snow or Heavy Breeze Hits</Text>
+        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+          When Rain, Storm, Snow or Heavy Breeze Hits
+        </Text>
         <View style={styles.modeRow}>
           <Pressable
             style={[
               styles.modePill,
-              alertMode === 'alert' && styles.modePillSelected,
+              {
+                backgroundColor:
+                  alertMode === 'alert' ? colors.primaryLight : colors.surfaceMuted,
+                borderColor: alertMode === 'alert' ? colors.primary : colors.border,
+              },
             ]}
             onPress={() => onSelectAlertMode('alert')}
           >
             <Ionicons
               name="notifications-outline"
               size={15}
-              color={alertMode === 'alert' ? COLORS.primary : COLORS.textSecondary}
+              color={alertMode === 'alert' ? colors.primary : colors.textSecondary}
             />
             <Text
               style={[
                 styles.modePillText,
-                alertMode === 'alert' && styles.modePillTextSelected,
+                { color: alertMode === 'alert' ? colors.primary : colors.textSecondary },
               ]}
             >
               Send Alert
@@ -267,19 +483,26 @@ export function HomeScreen({
           <Pressable
             style={[
               styles.modePill,
-              alertMode === 'alarm' && styles.modePillAlarmSelected,
+              {
+                backgroundColor:
+                  alertMode === 'alarm' ? colors.dangerBg : colors.surfaceMuted,
+                borderColor: alertMode === 'alarm' ? colors.dangerBorder : colors.border,
+              },
             ]}
             onPress={() => onSelectAlertMode('alarm')}
           >
             <Ionicons
               name="alarm-outline"
               size={15}
-              color={alertMode === 'alarm' ? COLORS.dangerText : COLORS.textSecondary}
+              color={alertMode === 'alarm' ? colors.dangerText : colors.textSecondary}
             />
             <Text
               style={[
                 styles.modePillText,
-                alertMode === 'alarm' && styles.modePillAlarmTextSelected,
+                {
+                  color:
+                    alertMode === 'alarm' ? colors.dangerText : colors.textSecondary,
+                },
               ]}
             >
               Trigger Alarm
@@ -291,7 +514,7 @@ export function HomeScreen({
         <Pressable
           style={[
             styles.primaryBtn,
-            session.isActive ? styles.stopBtn : styles.startBtn,
+            { backgroundColor: session.isActive ? '#0F766E' : colors.primary },
           ]}
           onPress={onToggleSession}
         >
@@ -310,40 +533,72 @@ export function HomeScreen({
 
       {/* Current Weather Metrics */}
       {bundle && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Current Conditions</Text>
-          <Text style={styles.conditionSubtitle}>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.cardTitle, { color: colors.text }]}>
+            Current Conditions
+          </Text>
+          <Text style={[styles.conditionSubtitle, { color: colors.textSecondary }]}>
             {bundle.current.conditionTitle} — {bundle.current.conditionDescription}
           </Text>
           <View style={styles.metricsGrid}>
-            <View style={styles.metricItem}>
-              <Ionicons name="thermometer-outline" size={20} color={COLORS.primary} />
-              <Text style={styles.metricValue}>{Math.round(bundle.current.tempC)}°C</Text>
-              <Text style={styles.metricLabel}>Temp</Text>
+            <View style={[styles.metricItem, { backgroundColor: colors.bg }]}>
+              <Ionicons name="thermometer-outline" size={20} color={colors.primary} />
+              <Text style={[styles.metricValue, { color: colors.text }]}>
+                {Math.round(bundle.current.tempC)}°C
+              </Text>
+              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>Temp</Text>
             </View>
-            <View style={styles.metricItem}>
-              <Ionicons name="water-outline" size={20} color={COLORS.primary} />
-              <Text style={styles.metricValue}>{bundle.current.humidityPct}%</Text>
-              <Text style={styles.metricLabel}>Humidity</Text>
+            <View style={[styles.metricItem, { backgroundColor: colors.bg }]}>
+              <Ionicons name="water-outline" size={20} color={colors.primary} />
+              <Text style={[styles.metricValue, { color: colors.text }]}>
+                {bundle.current.humidityPct}%
+              </Text>
+              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+                Humidity
+              </Text>
             </View>
-            <View style={styles.metricItem}>
-              <Ionicons name="flag-outline" size={20} color={COLORS.primary} />
-              <Text style={styles.metricValue}>{bundle.current.windKmh} km/h</Text>
-              <Text style={styles.metricLabel}>Wind</Text>
+            <View style={[styles.metricItem, { backgroundColor: colors.bg }]}>
+              <Ionicons name="flag-outline" size={20} color={colors.primary} />
+              <Text style={[styles.metricValue, { color: colors.text }]}>
+                {bundle.current.windKmh} km/h
+              </Text>
+              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>Wind</Text>
             </View>
-            <View style={styles.metricItem}>
-              <Ionicons name="cloudy-outline" size={20} color={COLORS.primary} />
-              <Text style={styles.metricValue}>{bundle.current.cloudPct}%</Text>
-              <Text style={styles.metricLabel}>Clouds</Text>
+            <View style={[styles.metricItem, { backgroundColor: colors.bg }]}>
+              <Ionicons name="cloudy-outline" size={20} color={colors.primary} />
+              <Text style={[styles.metricValue, { color: colors.text }]}>
+                {bundle.current.cloudPct}%
+              </Text>
+              <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+                Clouds
+              </Text>
             </View>
           </View>
         </View>
       )}
 
-      {/* Upcoming Forecast */}
+      {/* Interactive Upcoming Forecast */}
       {bundle && bundle.forecast.length > 0 && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Next Hours Forecast</Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.cardHeaderRow}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              Next Hours Forecast
+            </Text>
+            <Text style={[styles.tapHint, { color: colors.textMuted }]}>
+              Tap an hour for details
+            </Text>
+          </View>
+
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -355,27 +610,76 @@ export function HomeScreen({
                 minute: '2-digit',
               });
               const highRain = slot.rainProbPct >= 35 || slot.rain3hMm > 0;
+              const isSelected = selectedSlot?.timestampMs === slot.timestampMs;
+
               return (
-                <View
+                <Pressable
                   key={slot.timestampMs}
-                  style={[styles.forecastCard, highRain && styles.forecastCardWarn]}
+                  onPress={() =>
+                    setSelectedSlot(isSelected ? null : slot)
+                  }
+                  style={[
+                    styles.forecastCard,
+                    {
+                      backgroundColor: highRain ? colors.dangerBg : colors.bg,
+                      borderColor: isSelected
+                        ? colors.primary
+                        : highRain
+                        ? colors.dangerBorder
+                        : colors.border,
+                      borderWidth: isSelected ? 2 : 1,
+                    },
+                  ]}
                 >
-                  <Text style={styles.forecastTime}>{timeStr}</Text>
-                  <Text style={styles.forecastCond}>{slot.conditionTitle}</Text>
-                  <Text style={styles.forecastTemp}>{Math.round(slot.tempC)}°C</Text>
+                  <Text style={[styles.forecastTime, { color: colors.text }]}>
+                    {timeStr}
+                  </Text>
+                  <Text style={[styles.forecastCond, { color: colors.textSecondary }]}>
+                    {slot.conditionTitle}
+                  </Text>
+                  <Text style={[styles.forecastTemp, { color: colors.text }]}>
+                    {Math.round(slot.tempC)}°C
+                  </Text>
                   <Text
                     style={[
                       styles.forecastRain,
-                      highRain && { color: COLORS.dangerText, fontWeight: '700' },
+                      {
+                        color: highRain ? colors.dangerText : colors.textSecondary,
+                        fontWeight: highRain ? '700' : '400',
+                      },
                     ]}
                   >
                     💧 {slot.rainProbPct}%
                   </Text>
-                  <Text style={styles.forecastWind}>💨 {slot.windKmh} km/h</Text>
-                </View>
+                  <Text style={[styles.forecastWind, { color: colors.textMuted }]}>
+                    💨 {slot.windKmh} km/h
+                  </Text>
+                </Pressable>
               );
             })}
           </ScrollView>
+
+          {selectedSlot && (
+            <View
+              style={[
+                styles.slotDetailBox,
+                { backgroundColor: colors.bg, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.slotDetailTitle, { color: colors.text }]}>
+                {new Date(selectedSlot.timestampMs).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}{' '}
+                — {selectedSlot.conditionDescription}
+              </Text>
+              <Text style={[styles.slotDetailText, { color: colors.textSecondary }]}>
+                Temp: {Math.round(selectedSlot.tempC)}°C • Humidity:{' '}
+                {selectedSlot.humidityPct}% • Wind: {selectedSlot.windKmh} km/h • Rain
+                chance: {selectedSlot.rainProbPct}%
+              </Text>
+            </View>
+          )}
         </View>
       )}
     </ScrollView>
@@ -383,79 +687,68 @@ export function HomeScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
+  container: { flex: 1 },
   content: { padding: 16, paddingBottom: 32, gap: 14 },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
   },
   locationPill: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: COLORS.border,
     gap: 6,
   },
-  locationText: { flex: 1, fontSize: 14, fontWeight: '600', color: COLORS.text },
+  locationText: { flex: 1, fontSize: 14, fontWeight: '600' },
   iconBtn: {
-    backgroundColor: COLORS.surface,
     padding: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
   setupCard: {
-    backgroundColor: COLORS.surface,
     borderRadius: 16,
     padding: 20,
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  setupTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text },
-  setupSub: { fontSize: 13, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 18 },
+  setupTitle: { fontSize: 16, fontWeight: '700' },
+  setupSub: { fontSize: 13, textAlign: 'center', lineHeight: 18 },
   setupActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
   setupBtnPrimary: {
-    backgroundColor: COLORS.primary,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 10,
   },
   setupBtnPrimaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   setupBtnSecondary: {
-    backgroundColor: COLORS.primaryLight,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 10,
   },
-  setupBtnSecondaryText: { color: COLORS.primary, fontWeight: '700', fontSize: 13 },
+  setupBtnSecondaryText: { fontWeight: '700', fontSize: 13 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
     borderWidth: 1,
     padding: 12,
     borderRadius: 12,
   },
-  errorText: { flex: 1, fontSize: 13, color: COLORS.dangerText },
+  errorText: { flex: 1, fontSize: 13 },
   loadingCard: {
-    backgroundColor: COLORS.surface,
     padding: 24,
     borderRadius: 16,
     alignItems: 'center',
     gap: 10,
   },
-  loadingText: { fontSize: 14, color: COLORS.textSecondary },
+  loadingText: { fontSize: 14 },
   riskCard: {
     borderRadius: 16,
     padding: 16,
@@ -463,79 +756,84 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   riskHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  riskTitle: { fontSize: 17, fontWeight: '700', flex: 1 },
+  riskTitle: { fontSize: 16, fontWeight: '700', flex: 1 },
+  scorePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  scoreText: { fontSize: 11, fontWeight: '800' },
   riskSub: { fontSize: 14, lineHeight: 20 },
   reasonList: { marginTop: 4, gap: 2 },
   reasonItem: { fontSize: 13, lineHeight: 18 },
   card: {
-    backgroundColor: COLORS.surface,
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: 12,
+    gap: 10,
   },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text },
+  cardTitle: { fontSize: 16, fontWeight: '700' },
+  tapHint: { fontSize: 11, fontWeight: '600' },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  statusActive: { backgroundColor: COLORS.safeBg },
-  statusIdle: { backgroundColor: COLORS.surfaceMuted },
   statusBadgeText: { fontSize: 12, fontWeight: '700' },
-  statusActiveText: { color: COLORS.safeText },
-  statusIdleText: { color: COLORS.textMuted },
-  sectionLabel: { fontSize: 12, fontWeight: '600', color: COLORS.textMuted },
+  sectionLabel: { fontSize: 12, fontWeight: '600', marginTop: 2 },
   fabricRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   fabricChip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  fabricChipSelected: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primary,
-  },
-  fabricChipText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
-  fabricChipTextSelected: { color: COLORS.primary },
+  fabricChipText: { fontSize: 13, fontWeight: '600' },
+  fabricTip: { fontSize: 12, marginTop: -4 },
   estimateBox: {
-    backgroundColor: COLORS.bg,
     borderRadius: 12,
     padding: 14,
     gap: 6,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
   estimateTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  estimateLabel: { fontSize: 12, color: COLORS.textMuted, fontWeight: '600' },
-  estimateValue: { fontSize: 26, fontWeight: '800', color: COLORS.text },
+  estimateLabel: { fontSize: 12, fontWeight: '600' },
+  estimateValue: { fontSize: 26, fontWeight: '800' },
   rateBadge: {
-    backgroundColor: COLORS.primaryLight,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 8,
   },
-  rateBadgeText: { fontSize: 11, fontWeight: '700', color: COLORS.primary },
-  estimateSummary: { fontSize: 13, color: COLORS.textSecondary, lineHeight: 18 },
-  timerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-    paddingTop: 8,
+  rateBadgeText: { fontSize: 11, fontWeight: '700' },
+  estimateSummary: { fontSize: 13, lineHeight: 18 },
+  progressWrap: {
+    marginTop: 6,
+    paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
+    gap: 6,
   },
-  timerText: { fontSize: 13, fontWeight: '600', color: COLORS.primary, flex: 1 },
+  progressHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  timerText: { fontSize: 12, fontWeight: '700', flex: 1 },
+  progressPct: { fontSize: 12, fontWeight: '700' },
+  progressTrack: {
+    height: 8,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -543,15 +841,13 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 14,
     borderRadius: 12,
+    marginTop: 2,
   },
-  startBtn: { backgroundColor: COLORS.primary },
-  stopBtn: { backgroundColor: '#0F766E' },
   primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
   conditionSubtitle: {
     fontSize: 13,
-    color: COLORS.textSecondary,
     textTransform: 'capitalize',
-    marginTop: -6,
+    marginTop: -4,
   },
   metricsGrid: {
     flexDirection: 'row',
@@ -560,35 +856,35 @@ const styles = StyleSheet.create({
   },
   metricItem: {
     flex: 1,
-    backgroundColor: COLORS.bg,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
     gap: 4,
   },
-  metricValue: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  metricLabel: { fontSize: 11, color: COLORS.textMuted },
+  metricValue: { fontSize: 15, fontWeight: '700' },
+  metricLabel: { fontSize: 11 },
   forecastScroll: { marginHorizontal: -4 },
   forecastCard: {
     width: 96,
-    backgroundColor: COLORS.bg,
     borderRadius: 12,
     padding: 10,
     marginHorizontal: 4,
     alignItems: 'center',
     gap: 4,
+  },
+  forecastTime: { fontSize: 12, fontWeight: '700' },
+  forecastCond: { fontSize: 11 },
+  forecastTemp: { fontSize: 16, fontWeight: '700' },
+  forecastRain: { fontSize: 11 },
+  forecastWind: { fontSize: 11 },
+  slotDetailBox: {
+    borderRadius: 10,
+    padding: 10,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    gap: 3,
   },
-  forecastCardWarn: {
-    backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-  },
-  forecastTime: { fontSize: 12, fontWeight: '700', color: COLORS.text },
-  forecastCond: { fontSize: 11, color: COLORS.textSecondary },
-  forecastTemp: { fontSize: 16, fontWeight: '700', color: COLORS.text },
-  forecastRain: { fontSize: 11, color: COLORS.textSecondary },
-  forecastWind: { fontSize: 11, color: COLORS.textMuted },
+  slotDetailTitle: { fontSize: 13, fontWeight: '700', textTransform: 'capitalize' },
+  slotDetailText: { fontSize: 12, lineHeight: 17 },
   modeRow: { flexDirection: 'row', gap: 8 },
   modePill: {
     flex: 1,
@@ -598,19 +894,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 9,
     borderRadius: 10,
-    backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  modePillSelected: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primary,
-  },
-  modePillAlarmSelected: {
-    backgroundColor: COLORS.dangerBg,
-    borderColor: COLORS.dangerBorder,
-  },
-  modePillText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
-  modePillTextSelected: { color: COLORS.primary, fontWeight: '700' },
-  modePillAlarmTextSelected: { color: COLORS.dangerText, fontWeight: '700' },
+  modePillText: { fontSize: 13, fontWeight: '600' },
 });

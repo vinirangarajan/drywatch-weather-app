@@ -3,6 +3,7 @@ import {
   AlertThresholds,
   DEFAULT_SESSION,
   DamageAssessment,
+  DryingPlacement,
   DryingSession,
   FabricType,
 } from '../types/weather';
@@ -36,8 +37,18 @@ export class DryingSessionManager {
     return next;
   }
 
+  async changePlacement(
+    current: DryingSession,
+    placement: DryingPlacement
+  ): Promise<DryingSession> {
+    const next: DryingSession = { ...current, placement };
+    await setStoredSession(next);
+    return next;
+  }
+
   async startSession(params: {
     fabricType: FabricType;
+    placement: DryingPlacement;
     estimatedMinutes: number;
     thresholds: AlertThresholds;
     assessment: DamageAssessment | null;
@@ -50,6 +61,7 @@ export class DryingSessionManager {
       estimatedDoneAt:
         params.estimatedMinutes > 0 ? now + params.estimatedMinutes * 60000 : null,
       fabricType: params.fabricType,
+      placement: params.placement,
       lastAlertAt: null,
       lastAlertSignature: null,
     };
@@ -81,10 +93,14 @@ export class DryingSessionManager {
     return { session, newHistory };
   }
 
-  async stopSession(fabricType: FabricType): Promise<DryingSession> {
+  async stopSession(
+    fabricType: FabricType,
+    placement: DryingPlacement = 'sun'
+  ): Promise<DryingSession> {
     const stopped: DryingSession = {
       ...DEFAULT_SESSION,
       fabricType,
+      placement,
     };
     await setStoredSession(stopped);
     await cancelDryingCompleteNotification();
